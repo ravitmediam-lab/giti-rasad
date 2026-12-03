@@ -84,47 +84,57 @@ def clean_text(value):
     return " ".join(text.split())
 
 
-# ترجمه خودکار متن خارجی به فارسی
+# ترجمه خودکار متن خارجی به فارسی با تلاش مجدد
 def translate_to_persian(text):
     text = clean_text(text)
 
     if not text:
         return text, False
 
-    try:
-        response = requests.get(
-            "https://translate.googleapis.com/translate_a/single",
-            params={
-                "client": "gtx",
-                "sl": "auto",
-                "tl": "fa",
-                "dt": "t",
-                "q": text,
-            },
-            headers={
-                "User-Agent": "Mozilla/5.0"
-            },
-            timeout=20
-        )
+    # اگر متن از قبل فارسی یا عربی‌نویسه باشد، ترجمه لازم نیست
+    if re.search(r"[\u0600-\u06FF]", text):
+        return text, False
 
-        response.raise_for_status()
-        data = response.json()
+    headers = {
+        "User-Agent": "Mozilla/5.0"
+    }
 
-        translated = "".join(
-            part[0]
-            for part in data[0]
-            if part and part[0]
-        ).strip()
+    # ابتدا تشخیص خودکار و سپس تلاش با فرض زبان انگلیسی
+    for source_lang in ("auto", "en"):
+        try:
+            response = requests.get(
+                "https://translate.googleapis.com/translate_a/single",
+                params={
+                    "client": "gtx",
+                    "sl": source_lang,
+                    "tl": "fa",
+                    "dt": "t",
+                    "q": text,
+                },
+                headers=headers,
+                timeout=25
+            )
 
-        source_language = str(data[2]).lower() if len(data) > 2 else ""
+            response.raise_for_status()
+            data = response.json()
 
-        if translated and source_language != "fa":
-            return translated, True
+            translated = "".join(
+                part[0]
+                for part in data[0]
+                if part and part[0]
+            ).strip()
 
-    except Exception as exc:
-        print(f"Translation warning: {exc}")
+            # فقط خروجی دارای حروف فارسی پذیرفته می‌شود
+            if translated and re.search(r"[\u0600-\u06FF]", translated):
+                print(f"Translation successful: {source_lang}")
+                return translated, True
 
-    return text, False
+        except Exception as exc:
+            print(f"Translation warning ({source_lang}): {exc}")
+
+    print("Translation failed:", text[:100])
+
+    return "ترجمه فارسی این بخش در دسترس نیست.", False
 
 
 def is_google_url(url):
@@ -170,8 +180,8 @@ def resolve_news_link(link):
 
         if is_google_url(final_url):
             patterns = [
-                r'<link[^>]+rel=["\']canonical["\'][^>]+href=["\']([^"\']+)',
-                r'<meta[^>]+property=["\']og:url["\'][^>]+content=["\']([^"\']+)'
+                r"""<link\b[^>]*\brel=["']canonical["'][^>]*\bhref=["']([^"']+)""",
+                r"""<meta\b[^>]*\bproperty=["']og:url["'][^>]*\bcontent=["']([^"']+)"""
             ]
 
             for pattern in patterns:
@@ -229,7 +239,6 @@ def build_message(category, entry):
     original_summary = clean_text(entry.get("summary", ""))
 
     title, title_translated = translate_to_persian(original_title)
-
     summary, summary_translated = translate_to_persian(original_summary)
 
     link = entry.get("link", "").strip()
