@@ -1,1 +1,5 @@
-feedparser==6.0.11\nrequests==2.32.3\npython-telegram-bot==21.10\npython-dotenv==1.0.1\n
+
+feedparser==6.0.11
+requests==2.32.3
+python-telegram-bot==21.10
+python-dotenv==1.0.1
