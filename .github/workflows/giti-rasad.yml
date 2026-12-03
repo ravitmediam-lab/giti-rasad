@@ -1,0 +1,50 @@
+
+name: Giti Rasad News Collector
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: giti-rasad-news
+  cancel-in-progress: false
+
+jobs:
+  collect-and-send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+
+      - name: Collect news and send to Telegram
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          MAX_PER_RUN: "20"
+          LOOKBACK_HOURS: "48"
+        run: python rasad_daily.py
+
+      - name: Save duplicate-prevention state
+        run: |
+          git config user.name "giti-rasad-bot"
+          git config user.email "giti-rasad-bot@users.noreply.github.com"
+          git add seen.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update Giti Rasad state"
+            git push
+          fi
