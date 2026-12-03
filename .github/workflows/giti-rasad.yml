@@ -4,7 +4,7 @@ name: Giti Rasad News Collector
 on:
   workflow_dispatch:
   schedule:
-   - cron: "0 * * * *"
+    - cron: "0 * * * *"
 
 permissions:
   contents: write
@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -39,12 +41,62 @@ jobs:
           LOOKBACK_HOURS: "48"
         run: python rasad_daily.py
 
-      - name: Save duplicate-prevention state
+      - name: Merge and save duplicate-prevention state
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "giti-rasad-bot"
           git config user.email "giti-rasad-bot@users.noreply.github.com"
+
+          git fetch origin main
+
+          python - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+
+          local_file = Path("seen.json")
+
+          if local_file.exists():
+              local_data = json.loads(
+                  local_file.read_text(encoding="utf-8")
+              )
+          else:
+              local_data = {"sent": []}
+
+          try:
+              remote_text = subprocess.check_output(
+                  ["git", "show", "origin/main:seen.json"],
+                  text=True
+              )
+              remote_data = json.loads(remote_text)
+          except Exception:
+              remote_data = {"sent": []}
+
+          remote_sent = remote_data.get("sent", [])
+          local_sent = local_data.get("sent", [])
+
+          merged = list(dict.fromkeys(remote_sent + local_sent))
+          merged = merged[-5000:]
+
+          local_file.write_text(
+              json.dumps(
+                  {"sent": merged},
+                  ensure_ascii=False,
+                  indent=2
+              ),
+              encoding="utf-8"
+          )
+
+          print("Total saved news IDs:", len(merged))
+          PY
+
+          git reset origin/main
           git add seen.json
+
           if ! git diff --cached --quiet; then
             git commit -m "Update Giti Rasad state"
-            git push
+            git push origin main
+          else
+            echo "No state changes to save."
           fi
